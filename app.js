@@ -1,66 +1,68 @@
-require("dotenv").config();
-console.log("BUCKET:", process.env.BUCKET_NAME);
-console.log("REGION:", process.env.AWS_REGION);
-
-
-const express = require("express");
-const multer = require("multer");
-const AWS = require("aws-sdk");
-const fs = require("fs");
-const path = require("path");
+const express = require('express');
+const mysql = require('mysql2');
+const bodyParser = require('body-parser');
+const path = require('path');
 
 const app = express();
+const port = 3000;
 
-/* ensure uploads folder exists */
-if (!fs.existsSync("uploads")) {
-  fs.mkdirSync("uploads");
-}
+// Middleware
+app.use(bodyParser.urlencoded({ extended: true }));
+app.use(express.static(path.join(__dirname, 'public')));
 
-const upload = multer({ dest: "uploads/" });
 
-// AWS config
-AWS.config.update({ region: process.env.AWS_REGION });
-const s3 = new AWS.S3();
-const BUCKET = process.env.BUCKET_NAME;
-
-// serve static files
-app.use(express.static(path.join(__dirname, "public")));
-
-/* upload route */
-app.post("/upload", upload.single("bill"), async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).send("No file received");
-    }
-
-    if (!BUCKET) {
-      console.error("BUCKET_NAME not set");
-      return res.status(500).send("Server config error");
-    }
-
-    const params = {
-      Bucket: BUCKET,
-      Key: `bills/${Date.now()}-${req.file.originalname}`,
-      Body: fs.createReadStream(req.file.path),
-    };
-
-    await s3.upload(params).promise();
-
-    fs.unlinkSync(req.file.path); // remove temp file
-
-    res.send("Bill uploaded successfully!");
-  } catch (err) {
-    console.error("UPLOAD ERROR:", err);
-    res.status(500).send("Upload failed");
-  }
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-/* homepage */
-app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
+
+// MySQL Connection
+const db = mysql.createConnection({
+    host: 'projectdb.csb02emmelf8.us-east-1.rds.amazonaws.com',
+    user: 'admin',
+    password: 'projectdb',
+    database: 'projectdb'
 });
 
-/* start server */
-app.listen(3000, () => {
-  console.log("Server running on http://localhost:3000");
+// Connect Database
+db.connect((err) => {
+    if (err) {
+        console.log('Database connection failed:', err);
+    } else {
+        console.log('Connected to MySQL database');
+    }
+});
+
+// Home Route
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Subscribe Route
+app.post('/subscribe', (req, res) => {
+    try {
+        const firstName = req.body.firstName;
+        const lastName = req.body.lastName;
+        const email = req.body.email;
+
+        const sql = 'INSERT INTO subscribers (first_name, last_name, email) VALUES (?, ?, ?)';
+
+        db.query(sql, [firstName, lastName, email], (err, result) => {
+            if (err) {
+                console.log('Error inserting data:', err);
+                return res.send('Error saving subscriber data');
+            }
+
+            console.log('Subscriber added successfully');
+            res.send('Subscription successful');
+        });
+    } catch (error) {
+        console.log('Server Error:', error);
+        res.send('Something went wrong');
+    }
+});
+
+// Start Server
+app.listen(3000, '0.0.0.0',() => {
+    console.log(`Server running on http://localhost:3000`);
 });
